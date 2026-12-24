@@ -119,4 +119,4 @@ Al registrar un abono eliges el **Tipo de abono**:
 
 Antes de guardar se muestra la comparación antes/después y el ahorro estimado en intereses.
 Si la deuda tiene plazo, el recálculo usa la tasa que corresponde a ese plazo (la del banco).
-Un abono a capital solo se puede eliminar si es el último abono de la deuda; al eliminarlo se restauran la cuota y el plazo anteriores.
+Un abono a capital solo se puede eliminar si es el último abono de la deuda; al eliminarlo se restauran la cuota y el plazo anteriores. 
