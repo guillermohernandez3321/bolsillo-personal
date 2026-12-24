@@ -50,10 +50,10 @@ require __DIR__ . '/includes/header.php';
     <h2>Deudas del mes</h2>
     <?php if (!$r['deudas']): ?><p class="empty">Sin cuotas de deuda este mes.</p><?php else: ?>
     <div class="table-wrap"><table class="table">
-      <thead><tr><th>Deuda</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th class="num">Saldo al cierre</th></tr></thead>
+      <thead><tr><th>Deuda</th><th class="num">Cuota</th><th class="num">Pagado</th><th class="num">Pendiente</th><th class="num">Capital al cierre</th><th class="num">Total con intereses</th></tr></thead>
       <tbody><?php foreach ($r['deudas'] as $d): ?>
         <tr><td><?= e($d['nombre']) ?></td><td class="num"><?= money($d['cuota_mes']) ?></td><td class="num"><?= money($d['pagado_mes']) ?></td>
-          <td class="num"><?= money($d['pendiente']) ?></td><td class="num"><?= money($d['saldo_fin']) ?></td></tr>
+          <td class="num"><?= money($d['pendiente']) ?></td><td class="num"><?= money($d['saldo_fin']) ?></td><td class="num"><?= money($d['total_fin']) ?></td></tr>
       <?php endforeach; ?></tbody>
     </table></div>
     <?php endif; ?>
@@ -86,7 +86,7 @@ require __DIR__ . '/includes/header.php';
     <h2>Abonos a deudas (<?= count($r['lista_abonos']) ?>)</h2>
     <?php if (!$r['lista_abonos']): ?><p class="empty">Sin abonos.</p><?php else: ?>
     <div class="table-wrap"><table class="table"><tbody>
-      <?php foreach ($r['lista_abonos'] as $a): ?><tr><td><?= e(fecha_corta($a['fecha'])) ?></td><td><?= e($a['nombre']) ?></td><td class="num"><?= money($a['monto']) ?></td></tr><?php endforeach; ?>
+      <?php foreach ($r['lista_abonos'] as $a): ?><tr><td><?= e(fecha_corta($a['fecha'])) ?></td><td><?= e($a['nombre']) ?></td><td><small class="muted"><?= e(etiqueta_abono($a['tipo'])) ?></small></td><td class="num"><?= money($a['monto']) ?></td></tr><?php endforeach; ?>
     </tbody></table></div><?php endif; ?>
   </section>
 </div>

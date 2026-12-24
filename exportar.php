@@ -81,12 +81,12 @@ if ($formato === 'excel') {
     $ing = array_map(fn($i) => [$i['fecha'], etiqueta_tipo($i['tipo']), $i['descripcion'], (float)$i['monto']], $r['lista_ingresos']);
     $xml .= $hoja('Ingresos', ['Fecha', 'Tipo', 'Descripción', 'Monto'], $ing, [75, 100, 240, 90], ['Total', '', '', (float)$r['ingresos']]);
 
-    $deu = array_map(fn($d) => [$d['nombre'], etiqueta_tipo($d['tipo']), $d['fecha_pago'], (float)$d['cuota_mes'], (float)$d['pagado_mes'], (float)$d['pendiente'], (float)$d['saldo_fin']], $r['deudas']);
-    $xml .= $hoja('Deudas', ['Deuda', 'Tipo', 'Fecha de pago', 'Cuota del mes', 'Pagado', 'Pendiente', 'Saldo al cierre'], $deu, [160, 110, 85, 90, 90, 90, 100],
-        ['Total', '', '', (float)array_sum(array_column($r['deudas'], 'cuota_mes')), (float)$r['deuda_pagado'], (float)$r['deuda_pendiente'], (float)array_sum(array_column($r['deudas'], 'saldo_fin'))]);
+    $deu = array_map(fn($d) => [$d['nombre'], etiqueta_tipo($d['tipo']), $d['fecha_pago'], (float)$d['cuota_mes'], (float)$d['pagado_mes'], (float)$d['pendiente'], (float)$d['saldo_fin'], (float)$d['total_fin']], $r['deudas']);
+    $xml .= $hoja('Deudas', ['Deuda', 'Tipo', 'Fecha de pago', 'Cuota del mes', 'Pagado', 'Pendiente', 'Capital al cierre', 'Total con intereses'], $deu, [160, 110, 85, 90, 90, 90, 100, 120],
+        ['Total', '', '', (float)array_sum(array_column($r['deudas'], 'cuota_mes')), (float)$r['deuda_pagado'], (float)$r['deuda_pendiente'], (float)array_sum(array_column($r['deudas'], 'saldo_fin')), (float)array_sum(array_column($r['deudas'], 'total_fin'))]);
 
-    $abo = array_map(fn($a) => [$a['fecha'], $a['nombre'], (float)$a['monto'], (float)$a['interes'], (float)$a['monto'] - (float)$a['interes'], (string)($a['nota'] ?? '')], $r['lista_abonos']);
-    $xml .= $hoja('Abonos', ['Fecha', 'Deuda', 'Monto', 'Intereses', 'A capital', 'Nota'], $abo, [75, 160, 90, 90, 90, 200]);
+    $abo = array_map(fn($a) => [$a['fecha'], $a['nombre'], etiqueta_abono($a['tipo']), (float)$a['monto'], (float)$a['interes'], (float)$a['monto'] - (float)$a['interes'], (string)($a['nota'] ?? '')], $r['lista_abonos']);
+    $xml .= $hoja('Abonos', ['Fecha', 'Deuda', 'Tipo', 'Monto', 'Intereses', 'A capital', 'Nota'], $abo, [75, 160, 130, 90, 90, 90, 200]);
     $xml .= '</Workbook>';
 
     header('Content-Type: application/vnd.ms-excel; charset=UTF-8');
@@ -141,9 +141,9 @@ $pdf->tabla([['Categoría', 3], ['Límite', 1.5, 'R'], ['Gastado', 1.5, 'R'], ['
     fn($f, $k) => $estados[$k] === 'excedida' ? [220, 38, 38] : ($estados[$k] === 'alerta' ? [180, 100, 0] : null));
 
 $pdf->titulo('Deudas del mes');
-$pdf->tabla([['Deuda', 3], ['Vence', 1.4], ['Cuota', 1.4, 'R'], ['Pagado', 1.4, 'R'], ['Pendiente', 1.4, 'R'], ['Saldo al cierre', 1.6, 'R']],
-    array_map(fn($d) => [$d['nombre'], fecha_corta($d['fecha_pago']), money($d['cuota_mes']), money($d['pagado_mes']), money($d['pendiente']), money($d['saldo_fin'])], $r['deudas']),
-    ['Total', '', money(array_sum(array_column($r['deudas'], 'cuota_mes'))), money($r['deuda_pagado']), money($r['deuda_pendiente']), money(array_sum(array_column($r['deudas'], 'saldo_fin')))]);
+$pdf->tabla([['Deuda', 3], ['Vence', 1.4], ['Cuota', 1.4, 'R'], ['Pagado', 1.4, 'R'], ['Pendiente', 1.4, 'R'], ['Capital cierre', 1.6, 'R'], ['Total c/ interés', 1.7, 'R']],
+    array_map(fn($d) => [$d['nombre'], fecha_corta($d['fecha_pago']), money($d['cuota_mes']), money($d['pagado_mes']), money($d['pendiente']), money($d['saldo_fin']), money($d['total_fin'])], $r['deudas']),
+    ['Total', '', money(array_sum(array_column($r['deudas'], 'cuota_mes'))), money($r['deuda_pagado']), money($r['deuda_pendiente']), money(array_sum(array_column($r['deudas'], 'saldo_fin'))), money(array_sum(array_column($r['deudas'], 'total_fin')))]);
 
 $pdf->titulo('Ingresos');
 $pdf->tabla([['Fecha', 1.3], ['Tipo', 1.5], ['Descripción', 4], ['Monto', 1.5, 'R']],
@@ -156,9 +156,9 @@ $pdf->tabla([['Fecha', 1.3], ['Categoría', 2.2], ['Tipo', 1], ['Descripción', 
     ['Total', '', '', '', money($r['gastos'])]);
 
 $pdf->titulo('Abonos a deudas');
-$pdf->tabla([['Fecha', 1.3], ['Deuda', 2.6], ['Monto', 1.5, 'R'], ['Intereses', 1.5, 'R'], ['A capital', 1.5, 'R']],
-    array_map(fn($a) => [fecha_corta($a['fecha']), $a['nombre'], money($a['monto']), money($a['interes']), money((float)$a['monto'] - (float)$a['interes'])], $r['lista_abonos']),
-    ['Total', '', money(array_sum(array_column($r['lista_abonos'], 'monto'))), money(array_sum(array_column($r['lista_abonos'], 'interes'))), '']);
+$pdf->tabla([['Fecha', 1.3], ['Deuda', 2.2], ['Tipo', 2.2], ['Monto', 1.5, 'R'], ['Intereses', 1.5, 'R'], ['A capital', 1.5, 'R']],
+    array_map(fn($a) => [fecha_corta($a['fecha']), $a['nombre'], etiqueta_abono($a['tipo']), money($a['monto']), money($a['interes']), money((float)$a['monto'] - (float)$a['interes'])], $r['lista_abonos']),
+    ['Total', '', '', money(array_sum(array_column($r['lista_abonos'], 'monto'))), money(array_sum(array_column($r['lista_abonos'], 'interes'))), '']);
 
 $contenido = $pdf->salida();
 header('Content-Type: application/pdf');

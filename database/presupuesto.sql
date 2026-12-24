@@ -107,6 +107,9 @@ CREATE TABLE deudas (
   cuota_mensual DECIMAL(12,2) NOT NULL,
   tasa_interes  DECIMAL(6,2)  NOT NULL DEFAULT 0,   -- % anual
   dia_pago      TINYINT UNSIGNED NOT NULL,
+  plazo_total   SMALLINT UNSIGNED NULL,           -- cuotas totales del contrato (opcional)
+  cuotas_pagadas SMALLINT UNSIGNED NOT NULL DEFAULT 0, -- cuotas ya pagadas antes de registrarla
+  pagado_base   DECIMAL(12,2) NOT NULL DEFAULT 0,   -- pagos ya descontados en el último recálculo por abono a capital
   fecha_inicio  DATE NOT NULL,
   activa        TINYINT(1) NOT NULL DEFAULT 1,
   notas         VARCHAR(255) NULL,
@@ -122,6 +125,11 @@ CREATE TABLE abonos (
   deuda_id   INT UNSIGNED NOT NULL,
   monto      DECIMAL(12,2) NOT NULL,
   interes    DECIMAL(12,2) NOT NULL DEFAULT 0,
+  tipo       ENUM('cuota','capital_plazo','capital_cuota') NOT NULL DEFAULT 'cuota',
+  prev_cuota   DECIMAL(12,2) NULL,      -- valores de la deuda antes de un abono a capital (para deshacerlo)
+  prev_plazo   SMALLINT UNSIGNED NULL,
+  prev_pagadas SMALLINT UNSIGNED NULL,
+  prev_base    DECIMAL(12,2) NULL,
   fecha      DATE NOT NULL,
   nota       VARCHAR(200) NULL,
   creado_en  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

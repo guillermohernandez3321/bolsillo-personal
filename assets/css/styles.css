@@ -150,6 +150,10 @@ form.inline { display: inline-flex; gap: .4rem; align-items: center; margin: 0; 
 .tag-extraordinario, .tag-personal { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
 .tag-fijo, .tag-prestamo { background: var(--warning-soft); color: var(--warning); border-color: transparent; }
 .tag-tarjeta { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+.tag-abono-capital_plazo, .tag-abono-capital_cuota { background: var(--success-soft); color: var(--success); border-color: transparent; }
+.calc-box table { width: 100%; border-collapse: collapse; margin-top: .4rem; }
+.calc-box th, .calc-box td { padding: .25rem .4rem; text-align: right; border-bottom: 1px solid var(--border); }
+.calc-box th:first-child, .calc-box td:first-child { text-align: left; }
 .status { font-size: .72rem; font-weight: 700; padding: .14rem .55rem; border-radius: 99px; white-space: nowrap; }
 .status-pagado { background: var(--success-soft); color: var(--success); }
 .status-vencido { background: var(--danger-soft); color: var(--danger); }
@@ -187,6 +191,9 @@ form.inline { display: inline-flex; gap: .4rem; align-items: center; margin: 0; 
 .debt-amount span { color: var(--muted); font-size: .85rem; }
 .debt-amount strong { font-size: 1.35rem; color: var(--danger); }
 .debt .muted.small { margin: 0; }
+.debt-split { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: .5rem .7rem; }
+.debt-split span { display: block; color: var(--muted); font-size: .74rem; }
+.debt-split b { font-size: .95rem; font-variant-numeric: tabular-nums; }
 .debt-data { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem .8rem; margin: .2rem 0; font-size: .85rem; }
 .debt-data dt { color: var(--muted); font-size: .75rem; }
 .debt-data dd { margin: 0; font-weight: 600; }

@@ -13,7 +13,7 @@ function datos_reporte(int $uid, int $anio, int $mes): array
                         WHERE g.usuario_id = ? AND g.fecha BETWEEN ? AND ? ORDER BY g.fecha, g.id');
     $st->execute([$uid, $r['inicio'], $r['fin']]);
     $r['lista_gastos'] = $st->fetchAll();
-    $st = $db->prepare('SELECT a.fecha, d.nombre, a.monto, a.interes, a.nota FROM abonos a JOIN deudas d ON d.id = a.deuda_id
+    $st = $db->prepare('SELECT a.fecha, d.nombre, a.monto, a.interes, a.tipo, a.nota FROM abonos a JOIN deudas d ON d.id = a.deuda_id
                         WHERE a.usuario_id = ? AND a.fecha BETWEEN ? AND ? ORDER BY a.fecha, a.id');
     $st->execute([$uid, $r['inicio'], $r['fin']]);
     $r['lista_abonos'] = $st->fetchAll();

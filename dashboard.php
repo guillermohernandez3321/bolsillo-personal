@@ -11,6 +11,7 @@ $usado = $r['porcentaje_usado'];
 $nivel = $usado === null || $usado > 100 ? 'excedida' : ($usado >= 85 ? 'alerta' : 'ok');
 $proximos = array_values(array_filter($r['deudas'], fn($d) => $d['estado'] !== 'pagado'));
 usort($proximos, fn($a, $b) => strcmp($a['fecha_pago'], $b['fecha_pago']));
+$deudaTotal = array_sum(array_map(fn($d) => $d['total_pendiente'] ?? $d['saldo_pendiente'], deudas_saldo_actual($uid)));
 $catsGasto = array_values(array_filter($r['categorias'], fn($c) => $c['gastado'] > 0));
 
 $db = db();
@@ -48,6 +49,7 @@ require __DIR__ . '/includes/header.php';
   <a class="card kpi kpi-link" href="deudas.php">
     <span>Cuotas de deuda</span><strong class="text-warning"><?= money($r['cuotas_deuda']) ?></strong>
     <small class="muted">Pagado <?= money($r['deuda_pagado']) ?> · Pendiente <?= money($r['deuda_pendiente']) ?></small>
+    <small class="muted">Deuda total con intereses: <b><?= money($deudaTotal) ?></b></small>
   </a>
   <div class="card kpi kpi-main <?= $r['deficit'] ? 'kpi-neg' : 'kpi-pos' ?>">
     <span>Dinero disponible</span><strong><?= money($r['disponible']) ?></strong>

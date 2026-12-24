@@ -47,25 +47,36 @@ function deudas_mes(int $uid, int $anio, int $mes): array
         'SELECT d.*,
             COALESCE((SELECT SUM(a.monto - a.interes) FROM abonos a WHERE a.deuda_id = d.id AND a.fecha < ?), 0) AS capital_previo,
             COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.deuda_id = d.id AND a.fecha BETWEEN ? AND ?), 0) AS pagado_mes,
-            COALESCE((SELECT SUM(a.monto - a.interes) FROM abonos a WHERE a.deuda_id = d.id AND a.fecha <= ?), 0) AS capital_hasta_fin
+            COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.deuda_id = d.id AND a.tipo = "cuota" AND a.fecha BETWEEN ? AND ?), 0) AS pagado_cuota_mes,
+            COALESCE((SELECT SUM(a.monto - a.interes) FROM abonos a WHERE a.deuda_id = d.id AND a.fecha <= ?), 0) AS capital_hasta_fin,
+            COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.deuda_id = d.id AND a.fecha < ?), 0) AS pagado_previo,
+            COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.deuda_id = d.id AND a.fecha <= ?), 0) AS pagado_hasta_fin
          FROM deudas d
          WHERE d.usuario_id = ? AND d.fecha_inicio <= ?
          ORDER BY d.dia_pago, d.nombre'
     );
-    $st->execute([$ini, $ini, $fin, $fin, $uid, $fin]);
+    $st->execute([$ini, $ini, $fin, $ini, $fin, $fin, $ini, $fin, $uid, $fin]);
     $hoy = date('Y-m-d');
     $res = [];
     foreach ($st as $d) {
         $saldoIni  = max(0.0, (float)$d['saldo_inicial'] - (float)$d['capital_previo']);
         $saldoFin  = max(0.0, (float)$d['saldo_inicial'] - (float)$d['capital_hasta_fin']);
         $pagado    = (float)$d['pagado_mes'];
-        $aplica    = (int)$d['activa'] === 1 && $saldoIni > 0.004;
+        $pagadoCuota = (float)$d['pagado_cuota_mes'];      // pagos de cuota normal
+        $pagadoCapital = max(0.0, $pagado - $pagadoCuota); // abonos extra a capital
+        $conPlazo  = con_plazo($d);
+        // Con plazo: la deuda termina cuando se paga el total del contrato (capital + intereses)
+        $totalIni  = $conPlazo ? (float)total_pendiente($d, $saldoIni, (float)$d['pagado_previo']) : null;
+        $aplica    = (int)$d['activa'] === 1 && ($conPlazo ? $totalIni > 0.004 : $saldoIni > 0.004);
         $intEst    = $saldoIni * (float)$d['tasa_interes'] / 1200;
-        $cuotaMes  = $aplica ? round(min((float)$d['cuota_mensual'], $saldoIni + $intEst), 2) : 0.0;
+        $tope      = $conPlazo ? $totalIni : $saldoIni + $intEst;
+        $cuotaMes  = $aplica ? round(min((float)$d['cuota_mensual'], $tope), 2) : 0.0;
+        $totalFin  = total_pendiente($d, $saldoFin, (float)$d['pagado_hasta_fin']);
         if ($cuotaMes <= 0 && $pagado <= 0) {
             continue; // sin obligaciones este mes
         }
-        $pendiente = max(0.0, round($cuotaMes - $pagado, 2));
+        // Un abono a capital NO cubre la cuota del mes: es un pago extra
+        $pendiente = max(0.0, round($cuotaMes - $pagadoCuota, 2));
         $fechaPago = fecha_en_mes($anio, $mes, (int)$d['dia_pago']);
         $dias      = (int)round((strtotime($fechaPago) - strtotime($hoy)) / 86400);
         if ($pendiente <= 0) {
@@ -81,8 +92,10 @@ function deudas_mes(int $uid, int $anio, int $mes): array
             'id' => (int)$d['id'], 'nombre' => $d['nombre'], 'entidad' => $d['entidad'], 'tipo' => $d['tipo'],
             'tasa' => (float)$d['tasa_interes'], 'cuota_mensual' => (float)$d['cuota_mensual'],
             'saldo_inicio' => $saldoIni, 'saldo_fin' => $saldoFin,
+            'total_fin' => $totalFin ?? $saldoFin, 'con_plazo' => $conPlazo,
             'cuota_mes' => $cuotaMes, 'pagado_mes' => $pagado, 'pendiente' => $pendiente,
-            'compromiso' => max($cuotaMes, $pagado), 'fecha_pago' => $fechaPago, 'dias' => $dias, 'estado' => $estado,
+            'pagado_capital_mes' => $pagadoCapital,
+            'compromiso' => max($cuotaMes, $pagadoCuota) + $pagadoCapital, 'fecha_pago' => $fechaPago, 'dias' => $dias, 'estado' => $estado,
         ];
     }
     return $res;
@@ -244,6 +257,17 @@ function deudas_saldo_actual(int $uid): array
         $d['saldo_pendiente'] = round($saldo, 2);
         $d['progreso'] = (float)$d['saldo_inicial'] > 0 ? min(100, (float)$d['capital_pagado'] / (float)$d['saldo_inicial'] * 100) : 100;
         $d['meses_restantes'] = meses_para_liquidar($saldo, (float)$d['cuota_mensual'], (float)$d['tasa_interes']);
+        // Saldo total con intereses (lo que falta pagar sumando los intereses futuros)
+        $d['con_plazo']       = con_plazo($d);
+        $d['total_contrato']  = total_contrato($d);
+        $d['total_pendiente'] = total_pendiente($d, $saldo, (float)$d['total_pagado']);
+        $d['intereses_pendientes'] = $d['total_pendiente'] === null ? null : max(0.0, round($d['total_pendiente'] - $saldo, 2));
+        if ($d['con_plazo']) {
+            $d['meses_restantes'] = (float)$d['cuota_mensual'] > 0
+                ? (int)ceil(round($d['total_pendiente'] / (float)$d['cuota_mensual'], 4)) : null;
+            $pl = (int)$d['plazo_total'];
+            $d['progreso'] = $pl > 0 ? max(0, min(100, ($pl - (int)$d['meses_restantes']) / $pl * 100)) : 100;
+        }
         $res[] = $d;
     }
     return $res;
@@ -266,4 +290,157 @@ function meses_para_liquidar(float $saldo, float $cuota, float $tasaAnual): ?int
         return null;
     }
     return (int)ceil(-log(1 - $r * $saldo / $cuota) / log(1 + $r));
+}
+
+/** ¿La deuda tiene registrado el plazo del contrato? */
+function con_plazo(array $d): bool
+{
+    return !empty($d['plazo_total']) && (int)$d['plazo_total'] > 0;
+}
+
+/**
+ * Total que se pagará (capital + intereses) desde que se registró la deuda.
+ * Con plazo: cuota × cuotas que faltaban al registrarla (como lo calcula el banco).
+ * Sin plazo: suma de todas las cuotas según la tabla de amortización.
+ */
+function total_contrato(array $d): ?float
+{
+    if (con_plazo($d)) {
+        return round((float)$d['cuota_mensual'] * max(0, (int)$d['plazo_total'] - (int)$d['cuotas_pagadas']), 2);
+    }
+    return total_amortizacion((float)$d['saldo_inicial'], (float)$d['cuota_mensual'], (float)$d['tasa_interes']);
+}
+
+/** Saldo total pendiente (capital + intereses futuros). null si la cuota no cubre los intereses. */
+function total_pendiente(array $d, float $saldoCapital, float $totalPagado): ?float
+{
+    if (con_plazo($d)) {
+        return max(0.0, round((float)total_contrato($d) - ($totalPagado - (float)($d['pagado_base'] ?? 0)), 2));
+    }
+    return total_amortizacion($saldoCapital, (float)$d['cuota_mensual'], (float)$d['tasa_interes']);
+}
+
+/** Suma de las cuotas necesarias para liquidar un saldo (capital + intereses), mes a mes. */
+function total_amortizacion(float $saldo, float $cuota, float $tasaAnual): ?float
+{
+    if ($saldo <= 0.004) {
+        return 0.0;
+    }
+    $r = $tasaAnual / 1200;
+    if ($cuota <= 0 || ($r > 0 && $cuota <= $saldo * $r)) {
+        return null;
+    }
+    $total = 0.0;
+    for ($i = 0; $i < 1200; $i++) {
+        $interes = round($saldo * $r, 2);
+        if ($saldo + $interes <= $cuota) {
+            return round($total + $saldo + $interes, 2);
+        }
+        $total += $cuota;
+        $saldo  = $saldo + $interes - $cuota;
+    }
+    return null;
+}
+
+/* ===================== Abonos a capital ===================== */
+
+/** Cuota fija para pagar un saldo en n meses con tasa mensual r. */
+function cuota_anualidad(float $saldo, float $r, int $n): float
+{
+    if ($n <= 0) {
+        return round($saldo, 2);
+    }
+    if ($r <= 0) {
+        return round($saldo / $n, 2);
+    }
+    return round($saldo * $r / (1 - (1 + $r) ** -$n), 2);
+}
+
+/** Número de cuotas para pagar un saldo con una cuota fija y tasa mensual r (null si no alcanza). */
+function cuotas_necesarias(float $saldo, float $r, float $cuota): ?int
+{
+    if ($saldo <= 0.004) {
+        return 0;
+    }
+    if ($cuota <= 0 || ($r > 0 && $cuota <= $saldo * $r)) {
+        return null;
+    }
+    $n = $r > 0 ? -log(1 - $r * $saldo / $cuota) / log(1 + $r) : $saldo / $cuota;
+    return max(1, (int)ceil(round($n, 6)));
+}
+
+/**
+ * Tasa mensual que hace que "cuota × n meses" pague exactamente el saldo.
+ * Sirve para respetar los números del banco cuando se conoce el plazo. null si no tiene solución.
+ */
+function tasa_implicita(float $saldo, int $n, float $cuota): ?float
+{
+    if ($n <= 0 || $saldo <= 0 || $cuota * $n <= $saldo) {
+        return null;
+    }
+    $lo = 0.0;
+    $hi = 1.0;
+    for ($i = 0; $i < 100; $i++) {
+        $mid = ($lo + $hi) / 2;
+        if ($saldo * $mid / (1 - (1 + $mid) ** -$n) > $cuota) {
+            $hi = $mid;
+        } else {
+            $lo = $mid;
+        }
+    }
+    return ($lo + $hi) / 2;
+}
+
+/**
+ * Calcula cómo queda una deuda después de un abono a capital.
+ * $d: deuda con sus datos actuales (de deudas_saldo_actual). $tipo: capital_plazo | capital_cuota.
+ * Devuelve: cuota y cuotas restantes antes/después, y los campos que hay que guardar en la deuda.
+ */
+function recalculo_abono_capital(array $d, float $monto, string $tipo): array
+{
+    $saldoAntes = (float)$d['saldo_pendiente'];
+    $saldoDesp  = max(0.0, round($saldoAntes - $monto, 2));
+    $cuota      = (float)$d['cuota_mensual'];
+    $conPlazo   = con_plazo($d);
+    $nAntes     = $d['meses_restantes'];
+    $r          = (float)$d['tasa_interes'] / 1200;
+    if ($conPlazo && $nAntes) {
+        $r = tasa_implicita($saldoAntes, (int)$nAntes, $cuota) ?? $r; // respeta el plazo del banco
+    }
+    $totalAntes = $d['total_pendiente'];
+    if ($saldoDesp <= 0.004) {
+        return ['ok' => true, 'liquida' => true, 'cuota_antes' => $cuota, 'cuota_despues' => 0.0, 'n_antes' => $nAntes, 'n_despues' => 0,
+                'total_antes' => $totalAntes, 'total_despues' => 0.0, 'campos' => []];
+    }
+    if ($nAntes === null) {
+        return ['ok' => false, 'error' => 'No se puede recalcular: la cuota actual no cubre los intereses de la deuda.'];
+    }
+    if ($tipo === 'capital_plazo') {
+        $cuotaDesp = $cuota;
+        $nDesp     = cuotas_necesarias($saldoDesp, $r, $cuota) ?? (int)$nAntes;
+        $nDesp     = min($nDesp, (int)$nAntes);
+    } else {
+        $nDesp     = (int)$nAntes;
+        $cuotaDesp = min($cuota, cuota_anualidad($saldoDesp, $r, $nDesp));
+    }
+    $campos = ['cuota_mensual' => $cuotaDesp];
+    if ($conPlazo) {
+        $plazoNuevo = (int)$d['plazo_total'] - ((int)$nAntes - $nDesp);
+        $campos += [
+            'plazo_total'    => $plazoNuevo,
+            'cuotas_pagadas' => $plazoNuevo - $nDesp,
+            'pagado_base'    => round((float)$d['total_pagado'] + $monto, 2), // reinicia el conteo desde este abono
+        ];
+        $totalDesp = round($cuotaDesp * $nDesp, 2);
+    } else {
+        $totalDesp = total_amortizacion($saldoDesp, $cuotaDesp, (float)$d['tasa_interes']);
+    }
+    return ['ok' => true, 'liquida' => false, 'cuota_antes' => $cuota, 'cuota_despues' => $cuotaDesp,
+            'n_antes' => (int)$nAntes, 'n_despues' => $nDesp, 'total_antes' => $totalAntes, 'total_despues' => $totalDesp,
+            'campos' => $campos];
+}
+
+function etiqueta_abono(string $t): string
+{
+    return ['cuota' => 'Cuota normal', 'capital_plazo' => 'Capital · reduce plazo', 'capital_cuota' => 'Capital · reduce cuota'][$t] ?? $t;
 }

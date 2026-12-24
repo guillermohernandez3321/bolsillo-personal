@@ -18,7 +18,7 @@ $__self = basename($_SERVER['SCRIPT_NAME']);
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($titulo) ?> · <?= e(APP_NAME) ?></title>
-<link rel="stylesheet" href="assets/css/styles.css?v=1">
+<link rel="stylesheet" href="assets/css/styles.css?v=3">
 </head>
 <body data-moneda="<?= e(MONEDA) ?>">
 <div class="layout">

@@ -95,44 +95,131 @@ var money = function (n) { return (n < 0 ? '-' : '') + simbolo + fmt.format(Math
     });
   });
 
-  /* ---------- Cálculo en vivo: plazo estimado de una deuda ---------- */
+  /* ---------- Cálculo en vivo: saldo total con intereses de una deuda ---------- */
+  // Suma de las cuotas necesarias para liquidar un saldo (capital + intereses), mes a mes.
+  function totalAmortizacion(s, c, t) {
+    var r = t / 1200, total = 0, n = 0;
+    if (s <= 0) return { total: 0, n: 0 };
+    if (c <= 0 || (r > 0 && c <= s * r)) return null;
+    while (n < 1200) {
+      var i = Math.round(s * r * 100) / 100;
+      n++;
+      if (s + i <= c) return { total: total + s + i, n: n };
+      total += c; s = s + i - c;
+    }
+    return null;
+  }
   var fd = $('#formDeuda');
   if (fd) {
     var calcD = function () {
-      var s = num($('[data-calc=saldo]', fd)), c = num($('[data-calc=cuota]', fd)), t = num($('[data-calc=tasa]', fd)), box = $('#calcDeuda');
-      if (s <= 0 || c <= 0) { box.textContent = 'Completa saldo, cuota y tasa para estimar el plazo.'; return; }
-      var r = t / 1200, n;
-      if (r > 0 && c <= s * r) { box.innerHTML = '⚠ <b>La cuota no cubre los intereses mensuales</b> (' + money(s * r) + '). La deuda nunca se liquidaría.'; return; }
-      n = r > 0 ? Math.ceil(-Math.log(1 - r * s / c) / Math.log(1 + r)) : Math.ceil(s / c);
-      var total = r > 0 ? c * n : s, anios = Math.floor(n / 12), meses = n % 12;
-      box.innerHTML = '≈ <b>' + n + ' cuota(s)</b> (' + (anios ? anios + ' año(s) ' : '') + (meses ? meses + ' mes(es)' : '') +
-        ') para liquidarla. Total aproximado a pagar: <b>' + money(total) + '</b>' + (r > 0 ? ', de los cuales ≈ ' + money(total - s) + ' son intereses.' : '.');
+      var s = num($('[data-calc=saldo]', fd)), c = num($('[data-calc=cuota]', fd)), t = num($('[data-calc=tasa]', fd));
+      var plazo = Math.floor(num($('[data-calc=plazo]', fd))), pag = Math.floor(num($('[data-calc=pagadas]', fd))), box = $('#calcDeuda');
+      if (s <= 0 || c <= 0) { box.textContent = 'Completa saldo, cuota y tasa (y el plazo, si lo conoces) para calcular el total con intereses.'; return; }
+      var am = totalAmortizacion(s, c, t);
+      if (plazo > 0) {
+        var rest = plazo - pag;
+        if (rest <= 0) { box.innerHTML = '⚠ Las cuotas ya pagadas deben ser <b>menos</b> que el plazo total.'; return; }
+        var total = c * rest, inte = total - s;
+        box.innerHTML = 'Te quedan <b>' + rest + ' de ' + plazo + ' cuotas</b>.<br>' +
+          'Saldo total con intereses: <b>' + money(total) + '</b> = capital ' + money(s) + ' + intereses <b>' + money(Math.max(0, inte)) + '</b>' +
+          (inte < 0 ? '<br><span class="text-danger">⚠ Cuota × cuotas restantes es menor que el saldo capital. Revisa el saldo, la cuota o el plazo.</span>' : '') +
+          (am && Math.abs(am.n - rest) > 1 ? '<br><small>Con la tasa de ' + t + ' %, la fórmula estima ' + am.n + ' cuotas. Se usará el plazo que escribiste.</small>' : '');
+        return;
+      }
+      if (!am) { box.innerHTML = '⚠ <b>La cuota no cubre los intereses mensuales</b> (' + money(s * t / 1200) + '). La deuda nunca se liquidaría.'; return; }
+      var anios = Math.floor(am.n / 12), meses = am.n % 12;
+      box.innerHTML = '≈ <b>' + am.n + ' cuota(s)</b> (' + (anios ? anios + ' año(s) ' : '') + (meses ? meses + ' mes(es)' : '') + ') para liquidarla.<br>' +
+        'Saldo total con intereses: <b>' + money(am.total) + '</b> = capital ' + money(s) + ' + intereses <b>' + money(am.total - s) + '</b>.' +
+        '<br><small>Si tu banco indica otro número de cuotas, escribe el plazo para que el total coincida.</small>';
     };
     $$('[data-calc]', fd).forEach(function (i) { i.addEventListener('input', calcD); });
     calcD();
   }
 
-  /* ---------- Cálculo en vivo: abono ---------- */
+  /* ---------- Cálculo en vivo: abono (cuota normal o abono a capital) ---------- */
+  function cuotaAnualidad(s, r, n) {
+    if (n <= 0) return s;
+    if (r <= 0) return Math.round(s / n * 100) / 100;
+    return Math.round(s * r / (1 - Math.pow(1 + r, -n)) * 100) / 100;
+  }
+  function cuotasNecesarias(s, r, c) {
+    if (s <= 0.004) return 0;
+    if (c <= 0 || (r > 0 && c <= s * r)) return null;
+    var n = r > 0 ? -Math.log(1 - r * s / c) / Math.log(1 + r) : s / c;
+    return Math.max(1, Math.ceil(Math.round(n * 1e6) / 1e6));
+  }
+  function tasaImplicita(s, n, c) {
+    if (n <= 0 || s <= 0 || c * n <= s) return null;
+    var lo = 0, hi = 1;
+    for (var i = 0; i < 100; i++) {
+      var mid = (lo + hi) / 2;
+      if (s * mid / (1 - Math.pow(1 + mid, -n)) > c) hi = mid; else lo = mid;
+    }
+    return (lo + hi) / 2;
+  }
   var fa = $('#formAbono');
   if (fa) {
-    var sel = $('#abonoDeuda'), mon = $('#abonoMonto'), inte = $('#abonoInteres'), boxA = $('#calcAbono');
+    var sel = $('#abonoDeuda'), tipo = $('#abonoTipo'), mon = $('#abonoMonto'), inte = $('#abonoInteres'), boxA = $('#calcAbono');
+    var sugerido = '';
     var calcA = function (sugerir) {
-      var o = sel.options[sel.selectedIndex];
+      var o = sel.options[sel.selectedIndex], capital = tipo.value !== 'cuota';
+      $('#campoInteres').classList.toggle('hidden', capital);
+      if (capital) inte.value = '';
       if (!o || !o.value) { boxA.textContent = ''; return; }
-      var saldo = parseFloat(o.dataset.saldo), tasa = parseFloat(o.dataset.tasa), est = Math.round(saldo * tasa / 1200 * 100) / 100;
+      var saldo = parseFloat(o.dataset.saldo), tasa = parseFloat(o.dataset.tasa), cuota = parseFloat(o.dataset.cuota);
+      var total = o.dataset.total === '' ? null : parseFloat(o.dataset.total), plazo = o.dataset.plazo === '1';
+      var rest = o.dataset.restantes === '' ? null : parseInt(o.dataset.restantes, 10);
+      var est = Math.round(saldo * tasa / 1200 * 100) / 100;
+
       if (sugerir === true) {
-        if (!mon.value) mon.value = Math.min(parseFloat(o.dataset.cuota), saldo + est).toFixed(2);
-        inte.value = est > 0 ? est.toFixed(2) : '';
+        if (capital) { if (mon.value === sugerido) mon.value = ''; sugerido = ''; }
+        else {
+          if (!mon.value) { sugerido = Math.min(cuota, plazo && total !== null ? total : saldo + est).toFixed(2); mon.value = sugerido; }
+          inte.value = est > 0 ? est.toFixed(2) : '';
+        }
       }
-      var capital = Math.max(0, num(mon) - num(inte)), nuevo = Math.max(0, saldo - capital);
-      boxA.innerHTML = 'Saldo actual: <b>' + money(saldo) + '</b> · Interés mensual estimado: ' + money(est) +
-        '<br>Este abono reduce <b>' + money(capital) + '</b> de capital → nuevo saldo: <b>' + money(nuevo) + '</b>' +
-        (num(inte) > num(mon) ? '<br><span class="text-danger">Los intereses no pueden superar el monto.</span>' : '') +
-        (nuevo === 0 && capital > 0 ? '<br>🎉 ¡Con este abono liquidas la deuda!' : '');
+      var m = num(mon);
+
+      if (!capital) {
+        var cap = Math.max(0, m - num(inte)), nuevo = Math.max(0, saldo - cap), nuevoTotal = null;
+        if (plazo) nuevoTotal = total === null ? null : Math.max(0, total - m);
+        else { var am0 = totalAmortizacion(nuevo, cuota, tasa); nuevoTotal = am0 ? am0.total : null; }
+        boxA.innerHTML = 'Capital actual: <b>' + money(saldo) + '</b>' + (total !== null ? ' · Total con intereses: <b>' + money(total) + '</b>' : '') +
+          '<br>Interés mensual estimado: ' + money(est) +
+          '<br>Después del abono → capital: <b>' + money(nuevo) + '</b>' + (nuevoTotal !== null ? ' · total con intereses: <b>' + money(nuevoTotal) + '</b>' : '') +
+          (num(inte) > m ? '<br><span class="text-danger">Los intereses no pueden superar el monto.</span>' : '') +
+          ((plazo ? nuevoTotal === 0 : nuevo === 0) && m > 0 ? '<br>🎉 ¡Con este abono liquidas la deuda!' : '');
+        return;
+      }
+
+      // Abono a capital: todo el monto reduce la deuda y se recalcula plazo o cuota
+      if (m <= 0) { boxA.innerHTML = 'Escribe el monto del abono a capital. Todo el dinero se descuenta del saldo capital (' + money(saldo) + ').'; return; }
+      if (m > saldo + 0.01) { boxA.innerHTML = '<span class="text-danger">El abono no puede ser mayor que el saldo capital (' + money(saldo) + ').</span>'; return; }
+      var saldoDesp = Math.max(0, Math.round((saldo - m) * 100) / 100);
+      if (saldoDesp <= 0.004) { boxA.innerHTML = '🎉 ¡Con este abono a capital liquidas la deuda!'; return; }
+      if (rest === null) { boxA.innerHTML = '<span class="text-danger">La cuota actual no cubre los intereses: no se puede recalcular.</span>'; return; }
+      var r = tasa / 1200;
+      if (plazo) r = tasaImplicita(saldo, rest, cuota) || r;
+      var cuotaD, nD;
+      if (tipo.value === 'capital_plazo') { cuotaD = cuota; nD = Math.min(cuotasNecesarias(saldoDesp, r, cuota) || rest, rest); }
+      else { nD = rest; cuotaD = Math.min(cuota, cuotaAnualidad(saldoDesp, r, nD)); }
+      var totalD;
+      if (plazo) totalD = cuotaD * nD;
+      else { var am = totalAmortizacion(saldoDesp, cuotaD, tasa); totalD = am ? am.total : null; }
+      var ahorro = (total !== null && totalD !== null) ? total - (m + totalD) : null;
+      boxA.innerHTML = '<b>' + (tipo.value === 'capital_plazo' ? 'Reducir plazo' : 'Reducir cuota') + '</b>: el monto completo va a capital (sin intereses).' +
+        '<table><tr><th></th><th>Antes</th><th>Después</th></tr>' +
+        '<tr><td>Saldo capital</td><td>' + money(saldo) + '</td><td><b>' + money(saldoDesp) + '</b></td></tr>' +
+        '<tr><td>Cuota mensual</td><td>' + money(cuota) + '</td><td><b>' + money(cuotaD) + '</b></td></tr>' +
+        '<tr><td>Cuotas restantes</td><td>' + rest + '</td><td><b>' + nD + '</b></td></tr>' +
+        (total !== null && totalD !== null ? '<tr><td>Total con intereses</td><td>' + money(total) + '</td><td><b>' + money(totalD) + '</b></td></tr>' : '') +
+        '</table>' +
+        (ahorro !== null && ahorro > 0 ? '<br>💰 Ahorras aproximadamente <b class="text-success">' + money(ahorro) + '</b> en intereses.' : '');
     };
     sel.addEventListener('change', function () { calcA(true); });
+    tipo.addEventListener('change', function () { calcA(true); });
     mon.addEventListener('input', calcA); inte.addEventListener('input', calcA);
-    if (sel.value) calcA(true);
+    calcA(!!sel.value);
   }
 
   /* ---------- Cálculo en vivo: límites del presupuesto ---------- */

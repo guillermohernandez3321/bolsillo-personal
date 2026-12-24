@@ -97,3 +97,26 @@ presupuesto/
 - El archivo Excel usa el formato XML de Excel (`.xls`, con 6 hojas). Al abrirlo, Excel puede avisar de que *"el formato y la extensión no coinciden"*. Elige **Sí** y se abrirá normalmente.
 - El nombre del mes en el selector depende del idioma de tu navegador.
 - Para un uso en producción, activa HTTPS. La cookie de sesión se marca como `Secure` automáticamente.
+
+## Actualización: plazo del préstamo y saldo total con intereses
+Si ya tenías la base de datos creada, ejecuta **una sola vez** en MySQL Workbench el script
+`database/actualizacion_plazo.sql` (agrega dos columnas a `deudas` sin borrar datos).
+
+- **Plazo total (cuotas)** y **Cuotas ya pagadas**: opcionales al registrar una deuda.
+  Con plazo, el saldo total = cuota × (plazo − cuotas pagadas), y cada abono lo reduce.
+  Sin plazo, el total se calcula con la tabla de amortización (saldo, cuota y tasa).
+- La tarjeta de cada deuda muestra **Total con intereses**, **Saldo capital** e **Intereses por pagar**.
+- El Panel, los Reportes, el Excel y el PDF incluyen el total de deudas con intereses.
+
+## Actualización: tipos de abono
+Ejecuta **una sola vez** en MySQL Workbench `database/actualizacion_tipos_abono.sql`
+(después de `actualizacion_plazo.sql`). Tus abonos anteriores quedan como "Pago de cuota normal".
+
+Al registrar un abono eliges el **Tipo de abono**:
+- **Pago de cuota normal:** una parte va a intereses y otra a capital.
+- **Abono a capital · reducir plazo:** todo el monto reduce el capital; la cuota sigue igual y bajan las cuotas restantes.
+- **Abono a capital · reducir cuota:** todo el monto reduce el capital; el plazo sigue igual y la cuota mensual baja.
+
+Antes de guardar se muestra la comparación antes/después y el ahorro estimado en intereses.
+Si la deuda tiene plazo, el recálculo usa la tasa que corresponde a ese plazo (la del banco).
+Un abono a capital solo se puede eliminar si es el último abono de la deuda; al eliminarlo se restauran la cuota y el plazo anteriores.

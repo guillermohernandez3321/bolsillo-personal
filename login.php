@@ -58,5 +58,5 @@ require __DIR__ . '/includes/auth_layout.php';
   </form>
   <p class="muted center">¿No tienes cuenta? <a href="registro.php">Regístrate</a></p>
 </div>
-<script src="assets/js/app.js?v=1"></script>
+<script src="assets/js/app.js?v=3"></script>
 </body></html>
